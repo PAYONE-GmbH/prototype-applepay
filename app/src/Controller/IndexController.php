@@ -25,6 +25,23 @@ class IndexController extends AbstractController
 
     private string $massMarkerFile = '/app/public/.well-known/mass.txt';
 
+    private const ALLOWED_APPLE_PAY_HOSTS = [
+        'apple-pay-gateway.apple.com',
+        'cn-apple-pay-gateway.apple.com',
+        'apple-pay-gateway-nc-pod1.apple.com',
+        'apple-pay-gateway-nc-pod2.apple.com',
+        'apple-pay-gateway-nc-pod3.apple.com',
+        'apple-pay-gateway-nc-pod4.apple.com',
+        'apple-pay-gateway-nc-pod5.apple.com',
+        'apple-pay-gateway-pr-pod1.apple.com',
+        'apple-pay-gateway-pr-pod2.apple.com',
+        'apple-pay-gateway-pr-pod3.apple.com',
+        'apple-pay-gateway-pr-pod4.apple.com',
+        'apple-pay-gateway-pr-pod5.apple.com',
+        'apple-pay-gateway-cert.apple.com',
+        'cn-apple-pay-gateway-cert.apple.com',
+    ];
+
     public function __construct(
         private Sdk $payoneSdk,
     ) {
@@ -159,16 +176,26 @@ class IndexController extends AbstractController
 
     protected function createLegacyAppleSession(Request $request) {
         $this->markSessionTypeAsMassEnablement(false);
-        $data = json_decode($request->getContent(), true);
 
-        if (!isset($data['validation_url'])) {
-            $debugMessage = ['error' => 'Missing parameter gateway_url in request data.'];
+        $configuredEndpoint = (string) $this->getParameter('payone.apple.api_endpoint');
+        $parsedUrl = parse_url($configuredEndpoint);
+        $scheme = strtolower($parsedUrl['scheme'] ?? '');
+        $host = strtolower($parsedUrl['host'] ?? '');
+
+        if (
+            $scheme !== 'https' ||
+            !in_array($host, self::ALLOWED_APPLE_PAY_HOSTS, true) ||
+            isset($parsedUrl['user']) ||
+            isset($parsedUrl['pass']) ||
+            (isset($parsedUrl['port']) && $parsedUrl['port'] !== 443)
+        ) {
+            $debugMessage = ['error' => 'Invalid or non-whitelisted Apple Pay validation URL.'];
             $this->logger->debug(print_r($debugMessage, true));
             $this->rawLogging(print_r($debugMessage, true));
             return $this->json($debugMessage, 400);
         }
 
-        $paymentSessionEndpoint = "{$data['validation_url']}/paymentservices/paymentSession";
+        $paymentSessionEndpoint = "https://{$host}/paymentservices/paymentSession";
         $debugMessage = ['message' => 'Create payment session endpoint', 'data' => $paymentSessionEndpoint];
         $this->rawLogging(print_r($debugMessage, true));
         $this->logger->debug(print_r($debugMessage, true));
